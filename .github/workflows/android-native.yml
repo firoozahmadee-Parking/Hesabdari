@@ -32,16 +32,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle --no-daemon testDebugUnitTest assembleDebug assembleRelease
-      - name: Report APK file sizes
+      - name: Run tests and build one installable APK
         run: |
-          find app/build/outputs/apk -name '*.apk' -type f -exec ls -lh {} \;
-          find app/build/outputs/apk -name '*.apk' -type f -exec stat -c '%n %s bytes' {} \;
-      - name: Upload APK
+          gradle --no-daemon testDebugUnitTest assembleDebug
+          mkdir -p release
+          cp app/build/outputs/apk/debug/app-debug.apk release/Hesabdari.apk
+      - name: Report APK size
+        run: ls -lh release/Hesabdari.apk
+      - name: Upload the single APK
         uses: actions/upload-artifact@v4
         with:
-          name: Hesabdari-debug-and-release-apks
-          path: app/build/outputs/apk/**/*.apk
+          name: Hesabdari-single-APK
+          path: release/Hesabdari.apk
           if-no-files-found: error
           retention-days: 14
