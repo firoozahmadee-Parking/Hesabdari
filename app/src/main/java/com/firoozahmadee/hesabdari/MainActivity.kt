@@ -26,10 +26,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.firoozahmadee.hesabdari.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: LedgerStore
+    private val saveMutex = Mutex()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = LedgerStore(LedgerDatabase.get(this).stateDao())
@@ -37,7 +40,7 @@ class MainActivity : ComponentActivity() {
             val initial = store.load()
             setContent {
                 MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF1D4ED8))) {
-                    LedgerApp(initial, onSave = { next -> lifecycleScope.launch { store.save(next) } })
+                    LedgerApp(initial, onSave = { next -> lifecycleScope.launch { saveMutex.withLock { store.save(next) } } })
                 }
             }
         }
