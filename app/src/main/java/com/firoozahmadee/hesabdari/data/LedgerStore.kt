@@ -71,8 +71,21 @@ class LedgerStore(private val dao: LedgerStateDao) {
     }
 
     private fun decode(root: JSONObject): LedgerData {
-        fun account(value: String?, fallback: Account = Account.CASH) =
-            runCatching { Account.valueOf(value ?: fallback.name) }.getOrDefault(fallback)
+        fun account(value: String?, fallback: Account = Account.CASH): Account = when (value?.lowercase()) {
+            "cash" -> Account.CASH
+            "exchange" -> Account.EXCHANGE
+            "bank" -> Account.BANK
+            "personal" -> Account.PERSONAL
+            else -> runCatching { Account.valueOf(value ?: fallback.name) }.getOrDefault(fallback)
+        }
+        fun transactionType(value: String, category: String = ""): TransactionType? = when (value.lowercase()) {
+            "income" -> if (category == "موجودی اول دوره") TransactionType.OPENING else TransactionType.INCOME
+            "expense" -> TransactionType.EXPENSE
+            "transfer" -> TransactionType.TRANSFER
+            "opening" -> TransactionType.OPENING
+            "exchange", "legacy_exchange" -> TransactionType.LEGACY_EXCHANGE
+            else -> null
+        }
         fun array(name: String) = root.optJSONArray(name) ?: JSONArray()
         val currencies = buildList {
             val a = array("currencies")
@@ -88,7 +101,7 @@ class LedgerStore(private val dao: LedgerStateDao) {
             val a = array("transactions")
             for (i in 0 until a.length()) {
                 val o = a.optJSONObject(i) ?: continue
-                val type = runCatching { TransactionType.valueOf(o.optString("type")) }.getOrNull() ?: continue
+                val type = transactionType(o.optString("type"), o.optString("category")) ?: continue
                 val id = o.optString("id")
                 val date = o.optString("date")
                 val amount = o.optLong("amount")
@@ -109,7 +122,7 @@ class LedgerStore(private val dao: LedgerStateDao) {
             return buildList {
                 for (i in 0 until a.length()) {
                     val o = a.optJSONObject(i) ?: continue
-                    val kind = runCatching { LoanKind.valueOf(o.optString("kind")) }.getOrNull() ?: continue
+                    val kind = when (o.optString("kind").lowercase()) { "given" -> LoanKind.GIVEN; "taken" -> LoanKind.TAKEN; else -> continue }
                     val id = o.optString("id"); val date = o.optString("date"); val amount = o.optLong("amount")
                     if (id.isBlank() || o.optString("name").isBlank() || !validDate(date) || amount <= 0) continue
                     val payments = buildList {
@@ -136,7 +149,7 @@ class LedgerStore(private val dao: LedgerStateDao) {
             val a = array("managerEntries")
             for (i in 0 until a.length()) {
                 val o = a.optJSONObject(i) ?: continue
-                val type = runCatching { TransactionType.valueOf(o.optString("type")) }.getOrNull() ?: continue
+                val type = transactionType(o.optString("type")) ?: continue
                 if (type !in setOf(TransactionType.INCOME, TransactionType.EXPENSE)) continue
                 if (o.optLong("amount") <= 0 || !validDate(o.optString("date"))) continue
                 add(ManagerEntry(o.optString("id"), type, o.optLong("amount"),
@@ -150,8 +163,8 @@ class LedgerStore(private val dao: LedgerStateDao) {
             managerLoans = readLoans("managerLoans", true),
             managerEntries = managerEntries,
             currencies = currencies,
-            incomeCategories = strings(array("incomeCategories")).ifEmpty { LedgerData().incomeCategories },
-            expenseCategories = strings(array("expenseCategories")).ifEmpty { LedgerData().expenseCategories },
+            incomeCategories = strings(if (root.has("incomeCategories")) array("incomeCategories") else array("incomeCats")).filterNot { it == "موجودی اول دوره" }.ifEmpty { LedgerData().incomeCategories },
+            expenseCategories = strings(if (root.has("expenseCategories")) array("expenseCategories") else array("expenseCats")).ifEmpty { LedgerData().expenseCategories },
             mainCurrency = main
         )
     }
