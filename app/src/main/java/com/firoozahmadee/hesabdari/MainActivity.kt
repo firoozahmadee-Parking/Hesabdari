@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,8 +41,10 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val initial = store.load()
             setContent {
-                MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF1D4ED8))) {
-                    LedgerApp(initial, onSave = { next -> lifecycleScope.launch { saveMutex.withLock { store.save(next) } } })
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF1D4ED8))) {
+                        LedgerApp(initial, onSave = { next -> lifecycleScope.launch { saveMutex.withLock { store.save(next) } } })
+                    }
                 }
             }
         }
