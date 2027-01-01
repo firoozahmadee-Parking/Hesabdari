@@ -33,15 +33,15 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build debug APK
-        run: gradle --no-daemon testDebugUnitTest assembleDebug
-      - name: Report APK file size
+        run: gradle --no-daemon testDebugUnitTest assembleDebug assembleRelease
+      - name: Report APK file sizes
         run: |
-          ls -lh app/build/outputs/apk/debug/*.apk
-          stat -c 'APK bytes: %s' app/build/outputs/apk/debug/*.apk
+          find app/build/outputs/apk -name '*.apk' -type f -exec ls -lh {} \;
+          find app/build/outputs/apk -name '*.apk' -type f -exec stat -c '%n %s bytes' {} \;
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Hesabdari-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: Hesabdari-debug-and-release-apks
+          path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
