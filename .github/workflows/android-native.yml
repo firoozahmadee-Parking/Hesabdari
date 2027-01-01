@@ -35,7 +35,9 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug
       - name: Report APK file size
-        run: ls -lh app/build/outputs/apk/debug/*.apk && stat -c "APK bytes: %s" app/build/outputs/apk/debug/*.apk
+        run: |
+          ls -lh app/build/outputs/apk/debug/*.apk
+          stat -c 'APK bytes: %s' app/build/outputs/apk/debug/*.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
