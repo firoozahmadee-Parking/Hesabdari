@@ -411,6 +411,14 @@ private fun LoansPage(data: LedgerData, onAddGiven: () -> Unit, onAddTaken: () -
                         Text(if (loan.kind == LoanKind.GIVEN) "طلب از شخص" else "بدهی به شخص")
                         Text("اصل: ${LedgerCalculator.formatNumber(loan.amount)} • پرداخت‌شده: ${LedgerCalculator.formatNumber(loan.paid)} • باقی‌مانده: ${LedgerCalculator.formatNumber(loan.remaining)} ${loan.currency}")
                         Text(JalaliDate.display(loan.date), fontSize = 12.sp)
+                        if (loan.phone.isNotBlank()) Text("تماس: ${loan.phone}", fontSize = 12.sp)
+                        if (loan.note.isNotBlank()) Text(loan.note, fontSize = 12.sp)
+                        if (loan.payments.isNotEmpty()) {
+                            Text("تاریخچه بازپرداخت‌ها", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            loan.payments.sortedByDescending { it.date }.forEach { payment ->
+                                Text("• ${JalaliDate.display(payment.date)} — ${LedgerCalculator.formatNumber(payment.amount)} ${loan.currency} — ${payment.account.title}", fontSize = 12.sp)
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { onPay(loan) }, enabled = loan.remaining > 0) { Text("ثبت بازپرداخت") }
                             TextButton(onClick = { onDelete(loan) }) { Text("حذف") }
