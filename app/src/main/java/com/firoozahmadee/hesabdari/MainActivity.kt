@@ -113,7 +113,7 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
         topBar = {
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("بسم الله الرحمن الرحیم", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
-                Text("حسابداری آسان", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("حسابداری", fontSize = 23.sp, fontWeight = FontWeight.Bold)
                 Text(page.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
