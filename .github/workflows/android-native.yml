@@ -1,4 +1,4 @@
-name: Build Hesabdari Android APK
+name: Build Hesabdari Android APK (current main)
 
 on:
   workflow_dispatch:
