@@ -2,6 +2,8 @@ package com.firoozahmadee.hesabdari
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +65,33 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
     var account by remember { mutableStateOf(Account.CASH) }
     var targetAccount by remember { mutableStateOf(Account.EXCHANGE) }
     var selectedLoan by remember { mutableStateOf<Loan?>(null) }
+    val context = LocalContext.current
+    var backupPassword by remember { mutableStateOf("") }
+    var backupDialogMode by remember { mutableStateOf("") }
+    val createBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) {
+            try {
+                val json = LedgerStore(LedgerDatabase.get(context).stateDao()).exportJson(data)
+                val encrypted = EncryptedBackup.encrypt(json, backupPassword.toCharArray())
+                context.contentResolver.openOutputStream(uri)?.use { it.write(encrypted) }
+                message = "نسخه پشتیبان رمزگذاری‌شده ذخیره شد."
+            } catch (e: Exception) { message = e.message ?: "ذخیره پشتیبان ناموفق بود." }
+        }
+        backupPassword = ""
+    }
+    val openBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
+                val json = EncryptedBackup.decrypt(bytes, backupPassword.toCharArray())
+                val restored = LedgerStore(LedgerDatabase.get(context).stateDao()).importJson(json)
+                update(restored)
+                message = "اطلاعات پشتیبان با موفقیت بازیابی شد."
+            } catch (e: Exception) { message = e.message ?: "بازیابی پشتیبان ناموفق بود؛ رمز را بررسی کنید." }
+        }
+        backupPassword = ""
+    }
 
     fun update(next: LedgerData) { data = next; onSave(next) }
     fun resetForm() {
@@ -102,8 +133,12 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
                     onPay = { loan -> selectedLoan = loan; showDialog("payment") },
                     onDelete = { loan -> update(data.copy(loans = data.loans.filterNot { it.id == loan.id })) })
                 Page.MANAGER -> ManagerPage(data, onAdd = { managerType = it; showDialog("manager") })
-                Page.REPORTS -> ReportsPage(data)
-                Page.SETTINGS -> SettingsPage(data, onExport = { message = storeSafeExport(data) })
+                Page.REPORTS -> ReportsPage(data, onPdf = {
+                    PdfReportExporter(context).print("گزارش حسابداری", reportHtml(data))
+                })
+                Page.SETTINGS -> SettingsPage(data,
+                    onExport = { backupDialogMode = "export" },
+                    onImport = { backupDialogMode = "import" })
             }
         }
     }
@@ -211,6 +246,30 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
     if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" }, confirmButton = {
         TextButton(onClick = { message = "" }) { Text("متوجه شدم") }
     }, text = { Text(message, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth()) })
+
+    if (backupDialogMode.isNotBlank()) AlertDialog(
+        onDismissRequest = { backupDialogMode = ""; backupPassword = "" },
+        title = { Text(if (backupDialogMode == "export") "رمزگذاری پشتیبان" else "رمز بازیابی پشتیبان") },
+        text = {
+            OutlinedTextField(
+                value = backupPassword,
+                onValueChange = { backupPassword = it },
+                label = { Text("رمز پشتیبان (حداقل ۸ نویسه)") },
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (backupPassword.length < 8) { message = "رمز باید دست‌کم ۸ نویسه باشد."; return@TextButton }
+                val mode = backupDialogMode
+                backupDialogMode = ""
+                if (mode == "export") createBackupLauncher.launch("hesabdari-backup.hesab")
+                else openBackupLauncher.launch(arrayOf("*/*"))
+            }) { Text("ادامه") }
+        },
+        dismissButton = { TextButton(onClick = { backupDialogMode = ""; backupPassword = "" }) { Text("انصراف") } }
+    )
 }
 
 @Composable
@@ -337,10 +396,11 @@ private fun ManagerPage(data: LedgerData, onAdd: (TransactionType) -> Unit) {
 }
 
 @Composable
-private fun ReportsPage(data: LedgerData) {
+private fun ReportsPage(data: LedgerData, onPdf: () -> Unit) {
     val report = LedgerCalculator.periodReport(data, "1200/01/01", "1600/12/31", data.mainCurrency)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("گزارش کلی • ${data.mainCurrency}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Button(onClick = onPdf, modifier = Modifier.fillMaxWidth()) { Text("پیش‌نمایش و ذخیره PDF") }
         SummaryCard("مجموع درآمد", report.incomeTotal)
         SummaryCard("مجموع مصارف", report.expenseTotal)
         SummaryCard("خالص درآمد", report.net)
@@ -365,17 +425,27 @@ private fun SummaryCard(title: String, value: Long) {
 }
 
 @Composable
-private fun SettingsPage(data: LedgerData, onExport: () -> Unit) {
+private fun SettingsPage(data: LedgerData, onExport: () -> Unit, onImport: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("ذخیره‌سازی محلی و آفلاین", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Text("اطلاعات ثبت‌شده در پایگاه داده Room همین دستگاه ذخیره می‌شود.")
         Text("تعداد معاملات: ${LedgerCalculator.formatNumber(data.transactions.size.toLong())}")
         Text("تعداد قرض و طلب: ${LedgerCalculator.formatNumber(data.loans.size.toLong())}")
-        Text("پشتیبان‌گیری و بازیابی فایل هنوز در مرحله پیاده‌سازی است.")
+        Button(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Text("ذخیره پشتیبان رمزگذاری‌شده") }
+        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("بازیابی پشتیبان رمزگذاری‌شده") }
     }
 }
 
-private fun storeSafeExport(data: LedgerData) = "برای خروجی پشتیبان، مرحله بعدی لازم است."
+private fun reportHtml(data: LedgerData): String {
+    val report = LedgerCalculator.periodReport(data, "1200/01/01", "1600/12/31", data.mainCurrency)
+    val rows = data.transactions.sortedByDescending { it.date }.joinToString("") { tx ->
+        val title = when (tx.type) { TransactionType.INCOME -> "درآمد"; TransactionType.EXPENSE -> "مصارف"; TransactionType.TRANSFER -> "انتقال"; TransactionType.OPENING -> "ثبت قبلی"; TransactionType.LEGACY_EXCHANGE -> "تبدیل ارز قدیمی" }
+        "<tr><td>${htmlEscape(JalaliDate.display(tx.date))}</td><td>${htmlEscape(title)}</td><td>${htmlEscape(tx.category.ifBlank { tx.note })}</td><td>${LedgerCalculator.formatNumber(tx.amount)} ${htmlEscape(tx.currency)}</td></tr>"
+    }
+    return """<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font-family:sans-serif;direction:rtl;padding:18px;color:#172033}h1{text-align:center;font-size:20px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #ccd5e0;padding:7px;text-align:right}th{background:#eaf1ff}.sum{display:flex;justify-content:space-between;margin:8px 0;padding:8px;background:#f2f6fc;border-radius:6px}</style></head><body><h1>گزارش حسابداری آسان</h1><p>ارز گزارش: ${htmlEscape(data.mainCurrency)}</p><div class="sum"><span>مجموع درآمد</span><b>${LedgerCalculator.formatNumber(report.incomeTotal)}</b></div><div class="sum"><span>مجموع مصارف</span><b>${LedgerCalculator.formatNumber(report.expenseTotal)}</b></div><div class="sum"><span>خالص درآمد</span><b>${LedgerCalculator.formatNumber(report.net)}</b></div><table><thead><tr><th>تاریخ</th><th>نوع</th><th>توضیحات</th><th>مبلغ</th></tr></thead><tbody>$rows</tbody></table></body></html>"""
+}
+
+private fun htmlEscape(value: String): String = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 private fun String.toEnglishDigits(): String = map { ch -> when(ch) {
     in '۰'..'۹' -> '0' + (ch - '۰')
     in '٠'..'٩' -> '0' + (ch - '٠')
