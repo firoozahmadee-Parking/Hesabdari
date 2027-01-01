@@ -65,6 +65,7 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
     var account by remember { mutableStateOf(Account.CASH) }
     var targetAccount by remember { mutableStateOf(Account.EXCHANGE) }
     var selectedLoan by remember { mutableStateOf<Loan?>(null) }
+    fun update(next: LedgerData) { data = next; onSave(next) }
     val context = LocalContext.current
     var backupPassword by remember { mutableStateOf("") }
     var backupDialogMode by remember { mutableStateOf("") }
@@ -93,7 +94,6 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
         backupPassword = ""
     }
 
-    fun update(next: LedgerData) { data = next; onSave(next) }
     fun resetForm() {
         editName = ""; amountText = ""; noteText = ""; dateText = JalaliDate.today()
         currency = data.mainCurrency; account = Account.CASH; targetAccount = Account.EXCHANGE
@@ -410,7 +410,7 @@ private fun ReportsPage(data: LedgerData, onPdf: () -> Unit) {
         report.incomeByCategory.forEach { (name, value) -> Text("$name: ${LedgerCalculator.formatNumber(value)}") }
         Text("مصارف به تفکیک دسته", fontWeight = FontWeight.Bold)
         report.expenseByCategory.forEach { (name, value) -> Text("$name: ${LedgerCalculator.formatNumber(value)}") }
-        Text("یادآوری: این نسخه هنوز پیش‌نمایش و تولید PDF گزارش‌ها را تکمیل نکرده است.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        Text("برای ذخیره PDF، در پنجره چاپ اندروید گزینه ذخیره به‌صورت PDF را انتخاب کنید.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     }
 }
 
