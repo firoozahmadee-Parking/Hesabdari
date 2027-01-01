@@ -1,0 +1,64 @@
+name: Publish Hesabdari web preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - ".github/workflows/web-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: web-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Prepare browser preview
+        run: |
+          mkdir -p site
+          cp index.html site/app.html
+          cat > site/index.html <<'HTML'
+          <!doctype html>
+          <html lang="fa" dir="rtl">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+            <meta name="theme-color" content="#1d4ed8">
+            <title>پیش‌نمایش حسابداری</title>
+            <style>
+              *{box-sizing:border-box}
+              html,body{margin:0;width:100%;height:100%;font-family:Tahoma,sans-serif;background:#f1f5f9;color:#172033}
+              .notice{height:auto;min-height:54px;padding:9px 12px;background:#fff7ed;border-bottom:1px solid #fed7aa;color:#9a3412;font-size:12px;line-height:1.8;text-align:center}
+              .notice strong{display:block;font-size:13px}
+              iframe{display:block;width:100%;height:calc(100% - 54px);border:0;background:#fff}
+            </style>
+          </head>
+          <body>
+            <div class="notice"><strong>نسخه آزمایشی حسابداری — برای بررسی ظاهر و امکانات</strong>اطلاعات این پیش‌نمایش فقط در حافظه مرورگر همین دستگاه ذخیره می‌شود؛ برای اطلاعات واقعی و مهم استفاده نکنید.</div>
+            <iframe src="./app.html" title="پیش‌نمایش حسابداری"></iframe>
+          </body>
+          </html>
+          HTML
+          touch site/.nojekyll
+      - name: Upload web preview
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - name: Publish web preview
+        id: deployment
+        uses: actions/deploy-pages@v4
