@@ -24,7 +24,8 @@ object JalaliDate {
         val m = p[1].toIntOrNull() ?: return null
         val d = p[2].toIntOrNull() ?: return null
         if (y !in 1200..1600 || m !in 1..12 || d !in 1..31) return null
-        val back = gregorianToJalali(*jalaliToGregorian(y, m, d))
+        val g = jalaliToGregorian(y, m, d)
+        val back = gregorianToJalali(g.first, g.second, g.third)
         if (back != Triple(y, m, d)) return null
         return Triple(y, m, d)
     }
