@@ -128,10 +128,15 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
                 Page.TRANSACTIONS -> TransactionsPage(data, onAdd = { showDialog("transaction") }, onDelete = { tx ->
                     update(data.copy(transactions = data.transactions.filterNot { it.id == tx.id }))
                 })
-                Page.LOANS -> LoansPage(data, onAddGiven = { loanKind = LoanKind.GIVEN; showDialog("loan") },
+                Page.LOANS -> LoansPage(data,
+                    onAddGiven = { loanKind = LoanKind.GIVEN; showDialog("loan") },
                     onAddTaken = { loanKind = LoanKind.TAKEN; showDialog("loan") },
                     onPay = { loan -> selectedLoan = loan; showDialog("payment") },
-                    onDelete = { loan -> update(data.copy(loans = data.loans.filterNot { it.id == loan.id })) })
+                    onDelete = { loan -> update(data.copy(loans = data.loans.filterNot { it.id == loan.id })) },
+                    onAddManagerGiven = { loanKind = LoanKind.GIVEN; showDialog("manager_loan") },
+                    onAddManagerTaken = { loanKind = LoanKind.TAKEN; showDialog("manager_loan") },
+                    onManagerPay = { loan -> selectedLoan = loan; showDialog("manager_payment") },
+                    onManagerDelete = { loan -> update(data.copy(managerLoans = data.managerLoans.filterNot { it.id == loan.id })) })
                 Page.MANAGER -> ManagerPage(data, onAdd = { managerType = it; showDialog("manager") })
                 Page.REPORTS -> ReportsPage(data, onPdf = {
                     PdfReportExporter(context).print("گزارش حسابداری", reportHtml(data))
@@ -146,8 +151,8 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
     if (dialog.isNotBlank()) {
         val title = when(dialog) {
             "transaction" -> "ثبت معامله"
-            "loan" -> if (loanKind == LoanKind.GIVEN) "ثبت قرض پرداختی" else "ثبت قرض دریافتی"
-            "payment" -> "ثبت بازپرداخت"
+            "loan", "manager_loan" -> if (loanKind == LoanKind.GIVEN) "ثبت قرض پرداختی" else "ثبت قرض دریافتی"
+            "payment", "manager_payment" -> "ثبت بازپرداخت"
             else -> if (managerType == TransactionType.INCOME) "درآمد شخصی" else "مصرف شخصی"
         }
         AlertDialog(
@@ -166,8 +171,8 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
                                 OutlinedTextField(value = noteText, onValueChange = { noteText = it }, label = { Text("دسته‌بندی / توضیحات") }, modifier = Modifier.fillMaxWidth())
                             }
                         }
-                        "loan" -> OutlinedTextField(value = editName, onValueChange = { editName = it }, label = { Text("نام شخص") }, modifier = Modifier.fillMaxWidth())
-                        "payment" -> Text("شخص: ${selectedLoan?.name ?: ""} — باقی‌مانده: ${selectedLoan?.remaining?.let(LedgerCalculator::formatNumber) ?: "۰"}")
+                        "loan", "manager_loan" -> OutlinedTextField(value = editName, onValueChange = { editName = it }, label = { Text("نام شخص") }, modifier = Modifier.fillMaxWidth())
+                        "payment", "manager_payment" -> Text("شخص: ${selectedLoan?.name ?: ""} — باقی‌مانده: ${selectedLoan?.remaining?.let(LedgerCalculator::formatNumber) ?: "۰"}")
                         else -> OutlinedTextField(value = noteText, onValueChange = { noteText = it }, label = { Text("توضیحات") }, modifier = Modifier.fillMaxWidth())
                     }
                     OutlinedTextField(value = amountText, onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch in "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩," } },
@@ -213,6 +218,18 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
                                 LedgerCalculator.insufficientBalance(data, tx) else null
                             if (warning != null) { message = warning; return@TextButton }
                             update(data.copy(transactions = listOf(tx) + data.transactions))
+                        }
+                        "manager_loan" -> {
+                            if (editName.isBlank()) { message = "نام شخص را وارد کنید."; return@TextButton }
+                            val loan = Loan(UUID.randomUUID().toString(), loanKind, editName.trim(), amount = a, currency = currency,
+                                date = dateText.toEnglishDigits(), account = Account.PERSONAL, note = noteText.trim())
+                            update(data.copy(managerLoans = listOf(loan) + data.managerLoans))
+                        }
+                        "manager_payment" -> {
+                            val loan = selectedLoan ?: return@TextButton
+                            if (a > loan.remaining) { message = "مبلغ از باقی‌مانده بیشتر است."; return@TextButton }
+                            val payment = LoanPayment(UUID.randomUUID().toString(), a, dateText.toEnglishDigits(), Account.PERSONAL, noteText.trim())
+                            update(data.copy(managerLoans = data.managerLoans.map { if (it.id == loan.id) it.copy(payments = it.payments + payment) else it }))
                         }
                         "loan" -> {
                             if (editName.isBlank()) { message = "نام شخص را وارد کنید."; return@TextButton }
@@ -339,13 +356,15 @@ private fun TransactionsPage(data: LedgerData, onAdd: () -> Unit, onDelete: (Led
 }
 
 @Composable
-private fun LoansPage(data: LedgerData, onAddGiven: () -> Unit, onAddTaken: () -> Unit, onPay: (Loan) -> Unit, onDelete: (Loan) -> Unit) {
+private fun LoansPage(data: LedgerData, onAddGiven: () -> Unit, onAddTaken: () -> Unit, onPay: (Loan) -> Unit, onDelete: (Loan) -> Unit,
+    onAddManagerGiven: () -> Unit, onAddManagerTaken: () -> Unit, onManagerPay: (Loan) -> Unit, onManagerDelete: (Loan) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = onAddGiven, modifier = Modifier.weight(1f)) { Text("ثبت قرض پرداختی") }
             OutlinedButton(onClick = onAddTaken, modifier = Modifier.weight(1f)) { Text("ثبت قرض دریافتی") }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
+            item { Text("قرض و طلب حساب اصلی", fontWeight = FontWeight.Bold) }
             items(data.loans, key = { it.id }) { loan ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -356,6 +375,27 @@ private fun LoansPage(data: LedgerData, onAddGiven: () -> Unit, onAddTaken: () -
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { onPay(loan) }, enabled = loan.remaining > 0) { Text("ثبت بازپرداخت") }
                             TextButton(onClick = { onDelete(loan) }) { Text("حذف") }
+                        }
+                    }
+                }
+            }
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text("قرض و طلب حساب شخصی مدیر", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = onAddManagerGiven, modifier = Modifier.weight(1f)) { Text("قرض پرداختی مدیر") }
+                    OutlinedButton(onClick = onAddManagerTaken, modifier = Modifier.weight(1f)) { Text("قرض دریافتی مدیر") }
+                }
+            }
+            items(data.managerLoans, key = { "manager-" + it.id }) { loan ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(loan.name, fontWeight = FontWeight.Bold)
+                        Text(if (loan.kind == LoanKind.GIVEN) "طلب شخصی مدیر" else "بدهی شخصی مدیر")
+                        Text("اصل: ${LedgerCalculator.formatNumber(loan.amount)} • پرداخت‌شده: ${LedgerCalculator.formatNumber(loan.paid)} • باقی‌مانده: ${LedgerCalculator.formatNumber(loan.remaining)} ${loan.currency}")
+                        Row {
+                            TextButton(onClick = { onManagerPay(loan) }, enabled = loan.remaining > 0) { Text("ثبت بازپرداخت") }
+                            TextButton(onClick = { onManagerDelete(loan) }) { Text("حذف") }
                         }
                     }
                 }
