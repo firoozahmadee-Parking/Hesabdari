@@ -161,6 +161,6 @@ class LedgerStore(private val dao: LedgerStateDao) {
     }
 
     private fun validDate(value: String): Boolean =
-        Regex("^\\d{4}/\\d{2}/\\d{2}$").matches(value) && value.substring(5, 7).toIntOrNull() in 1..12 &&
-            value.substring(8, 10).toIntOrNull() in 1..31
+        Regex("^\\d{4}/\\d{2}/\\d{2}$").matches(value) && value.substring(5, 7).toIntOrNull()?.let { it in 1..12 } == true &&
+            value.substring(8, 10).toIntOrNull()?.let { it in 1..31 } == true
 }
