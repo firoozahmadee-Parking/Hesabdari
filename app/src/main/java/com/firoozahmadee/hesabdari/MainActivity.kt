@@ -65,6 +65,7 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
     var account by remember { mutableStateOf(Account.CASH) }
     var targetAccount by remember { mutableStateOf(Account.EXCHANGE) }
     var selectedLoan by remember { mutableStateOf<Loan?>(null) }
+    var selectedTransaction by remember { mutableStateOf<LedgerTransaction?>(null) }
     fun update(next: LedgerData) { data = next; onSave(next) }
     val context = LocalContext.current
     var backupPassword by remember { mutableStateOf("") }
@@ -125,9 +126,15 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
             when (page) {
                 Page.HOME -> HomePage(data, onNavigate = { page = it }, onAdd = { showDialog(it) })
-                Page.TRANSACTIONS -> TransactionsPage(data, onAdd = { showDialog("transaction") }, onDelete = { tx ->
-                    update(data.copy(transactions = data.transactions.filterNot { it.id == tx.id }))
-                })
+                Page.TRANSACTIONS -> TransactionsPage(data, onAdd = { selectedTransaction = null; showDialog("transaction") },
+                    onEdit = { tx ->
+                        selectedTransaction = tx
+                        showDialog("transaction")
+                        txType = tx.type; amountText = tx.amount.toString(); noteText = tx.note
+                        dateText = tx.date; currency = tx.currency; account = tx.account
+                        targetAccount = tx.toAccount ?: Account.EXCHANGE
+                    },
+                    onDelete = { tx -> update(data.copy(transactions = data.transactions.filterNot { it.id == tx.id })) })
                 Page.LOANS -> LoansPage(data,
                     onAddGiven = { loanKind = LoanKind.GIVEN; showDialog("loan") },
                     onAddTaken = { loanKind = LoanKind.TAKEN; showDialog("loan") },
@@ -163,8 +170,8 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
                     when(dialog) {
                         "transaction" -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(TransactionType.INCOME, TransactionType.EXPENSE, TransactionType.TRANSFER).forEach { t ->
-                                    FilterChip(selected = txType == t, onClick = { txType = t }, label = { Text(when(t) { TransactionType.INCOME -> "درآمد"; TransactionType.EXPENSE -> "مصارف"; else -> "انتقال" }) })
+                                listOf(TransactionType.INCOME, TransactionType.EXPENSE, TransactionType.TRANSFER, TransactionType.OPENING).forEach { t ->
+                                    FilterChip(selected = txType == t, onClick = { txType = t }, label = { Text(when(t) { TransactionType.INCOME -> "درآمد"; TransactionType.EXPENSE -> "مصارف"; TransactionType.TRANSFER -> "انتقال"; else -> "موجودی افتتاحیه" }) })
                                 }
                             }
                             if (txType != TransactionType.TRANSFER) {
@@ -208,16 +215,18 @@ private fun LedgerApp(initial: LedgerData, onSave: (LedgerData) -> Unit) {
                     when(dialog) {
                         "transaction" -> {
                             val tx = LedgerTransaction(
-                                id = UUID.randomUUID().toString(), createdAt = System.currentTimeMillis(),
+                                id = selectedTransaction?.id ?: UUID.randomUUID().toString(), createdAt = selectedTransaction?.createdAt ?: System.currentTimeMillis(),
                                 date = dateText.toEnglishDigits(), type = txType, amount = a, currency = currency,
                                 account = account, toAccount = if (txType == TransactionType.TRANSFER) targetAccount else null,
-                                category = if (txType == TransactionType.INCOME) "درآمد" else if (txType == TransactionType.EXPENSE) "مصارف" else "",
+                                category = when (txType) { TransactionType.INCOME -> "درآمد"; TransactionType.EXPENSE -> "مصارف"; TransactionType.OPENING -> "موجودی افتتاحیه"; else -> "" },
                                 note = noteText.trim()
                             )
+                            val balanceData = selectedTransaction?.let { old -> data.copy(transactions = data.transactions.filterNot { it.id == old.id }) } ?: data
                             val warning = if (txType == TransactionType.TRANSFER && !(account == Account.CASH && targetAccount == Account.EXCHANGE))
-                                LedgerCalculator.insufficientBalance(data, tx) else null
+                                LedgerCalculator.insufficientBalance(balanceData, tx) else null
                             if (warning != null) { message = warning; return@TextButton }
-                            update(data.copy(transactions = listOf(tx) + data.transactions))
+                            update(data.copy(transactions = if (selectedTransaction == null) listOf(tx) + data.transactions else data.transactions.map { if (it.id == tx.id) tx else it }))
+                            selectedTransaction = null
                         }
                         "manager_loan" -> {
                             if (editName.isBlank()) { message = "نام شخص را وارد کنید."; return@TextButton }
@@ -332,7 +341,7 @@ private fun HomePage(data: LedgerData, onNavigate: (Page) -> Unit, onAdd: (Strin
 }
 
 @Composable
-private fun TransactionsPage(data: LedgerData, onAdd: () -> Unit, onDelete: (LedgerTransaction) -> Unit) {
+private fun TransactionsPage(data: LedgerData, onAdd: () -> Unit, onEdit: (LedgerTransaction) -> Unit, onDelete: (LedgerTransaction) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("ثبت معامله جدید") }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
@@ -346,7 +355,7 @@ private fun TransactionsPage(data: LedgerData, onAdd: () -> Unit, onDelete: (Led
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("${LedgerCalculator.formatNumber(tx.amount)} ${tx.currency}")
-                            TextButton(onClick = { onDelete(tx) }) { Text("حذف") }
+                            Row { TextButton(onClick = { onEdit(tx) }) { Text("ویرایش") }; TextButton(onClick = { onDelete(tx) }) { Text("حذف") } }
                         }
                     }
                 }
